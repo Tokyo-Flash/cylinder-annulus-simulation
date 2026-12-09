@@ -1,0 +1,589 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>원통과 원 껍질의 접촉 길이 시뮬레이션</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: #0f172a;
+      color: #e2e8f0;
+      display: flex;
+      flex-direction: column;
+      min-height: 100vh;
+    }
+    header {
+      padding: 14px 20px;
+      background: #1e293b;
+      border-bottom: 1px solid #334155;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+    header h1 { font-size: 1.1rem; font-weight: 600; color: #f8fafc; }
+    .metrics {
+      display: flex;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .metric-card {
+      background: #0f172a;
+      border: 1px solid #334155;
+      border-radius: 8px;
+      padding: 6px 12px;
+      font-size: 0.85rem;
+    }
+    .metric-card span { color: #94a3b8; margin-right: 6px; }
+    .metric-card strong { color: #38bdf8; }
+    .metric-card strong.highlight { color: #fb923c; }
+
+    main {
+      display: grid;
+      grid-template-columns: 1.2fr 1fr;
+      gap: 12px;
+      padding: 12px;
+      flex: 1;
+    }
+    @media (max-width: 960px) {
+      main { grid-template-columns: 1fr; }
+    }
+    .panel {
+      background: #1e293b;
+      border: 1px solid #334155;
+      border-radius: 10px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+    .panel-title {
+      padding: 8px 12px;
+      font-size: 0.85rem;
+      font-weight: 600;
+      background: #0f172a;
+      border-bottom: 1px solid #334155;
+      color: #cbd5e1;
+    }
+    #view3d {
+      width: 100%;
+      height: 100%;
+      min-height: 420px;
+      position: relative;
+    }
+    .right-col {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    canvas.canvas2d {
+      width: 100%;
+      height: 240px;
+      display: block;
+      background: #0b1120;
+      cursor: ew-resize;
+    }
+    canvas.graph {
+      width: 100%;
+      height: 210px;
+      display: block;
+      background: #0b1120;
+    }
+    .controls {
+      padding: 12px 16px;
+      background: #1e293b;
+      border-top: 1px solid #334155;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .control-row {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .control-row label {
+      min-width: 145px;
+      font-size: 0.85rem;
+      color: #cbd5e1;
+    }
+    input[type="range"] {
+      flex: 1;
+      min-width: 160px;
+      accent-color: #38bdf8;
+    }
+    .val-badge {
+      min-width: 68px;
+      text-align: right;
+      font-family: monospace;
+      font-size: 0.9rem;
+      color: #f8fafc;
+    }
+    .btn-group {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    button {
+      background: #334155;
+      color: #f8fafc;
+      border: 1px solid #475569;
+      border-radius: 6px;
+      padding: 6px 10px;
+      font-size: 0.8rem;
+      cursor: pointer;
+      transition: background 0.15s;
+    }
+    button:hover { background: #475569; }
+    button.primary { background: #0284c7; border-color: #0369a1; }
+    button.primary:hover { background: #0369a1; }
+    button.active { background: #ea580c; border-color: #c2410c; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>원통과 원 껍질 접촉 길이 시뮬레이션 (r = 1 기준)</h1>
+    <div class="metrics">
+      <div class="metric-card"><span>현재 접촉 길이 L(d)</span><strong id="m-current" class="highlight">0.5268r</strong></div>
+      <div class="metric-card"><span>최대 길이 L_max</span><strong id="m-max">0.5268r</strong></div>
+      <div class="metric-card"><span>중심 대비 증가율 L_max/L(0)</span><strong id="m-ratio">3.51배</strong></div>
+    </div>
+  </header>
+
+  <main>
+    <div class="panel">
+      <div class="panel-title">3D 인터랙티브 뷰 (드래그: 회전 / 휠: 확대·축소)</div>
+      <div id="view3d"></div>
+    </div>
+
+    <div class="right-col">
+      <div class="panel">
+        <div class="panel-title">2D 접평면 뷰 (원 껍질을 좌우로 드래그하세요)</div>
+        <canvas id="canvas2d" class="canvas2d"></canvas>
+      </div>
+      <div class="panel">
+        <div class="panel-title">거리 |d|에 따른 접촉 길이 L(d) 그래프</div>
+        <canvas id="graph" class="graph"></canvas>
+      </div>
+    </div>
+  </main>
+
+  <div class="controls">
+    <div class="control-row">
+      <label for="slider-d">중심 거리 d (r 단위)</label>
+      <input id="slider-d" type="range" min="-0.55" max="0.55" step="0.001" value="0.425" />
+      <span id="val-d" class="val-badge">0.425r</span>
+      <div class="btn-group">
+        <button id="btn-max" class="primary">최대 위치 (d = a)</button>
+        <button id="btn-zero">중심 일치 (d = 0)</button>
+        <button id="btn-auto">자동 이동</button>
+      </div>
+    </div>
+
+    <div class="control-row">
+      <label for="slider-k">안쪽 원 지름 비율 k</label>
+      <input id="slider-k" type="range" min="0.05" max="0.99" step="0.01" value="0.85" />
+      <span id="val-k" class="val-badge">0.85r</span>
+      <div class="btn-group">
+        <button data-k="0.20">0.20r (작은 구멍)</button>
+        <button data-k="0.85">0.85r (기본 문제)</button>
+        <button data-k="0.95">0.95r (얇은 고리)</button>
+        <button data-k="0.99">0.99r (초박형)</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Three.js & OrbitControls CDN -->
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+      }
+    }
+  </script>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+    // 기하학 상태 (바깥 지름 r = 1 -> 바깥 반지름 R = 0.5)
+    const R = 0.5;
+    let k = 0.85;       // 안쪽 지름 비율
+    let a = k / 2;      // 안쪽 반지름
+    let d = a;          // 모선에서 원 껍질 중심까지의 거리
+    let autoPlay = false;
+    let autoDir = 1;
+
+    // 접촉 길이 계산 함수
+    function calcLength(dist, innerR) {
+      const ad = Math.abs(dist);
+      if (ad >= R) return 0;
+      const outerChord = 2 * Math.sqrt(Math.max(0, R * R - ad * ad));
+      if (ad < innerR) {
+        const innerChord = 2 * Math.sqrt(Math.max(0, innerR * innerR - ad * ad));
+        return outerChord - innerChord;
+      }
+      return outerChord;
+    }
+
+    // ---------------- 3D 씬 설정 ----------------
+    const container3d = document.getElementById('view3d');
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x0b1120);
+
+    const camera = new THREE.PerspectiveCamera(45, 1, 0.05, 50);
+    camera.position.set(1.3, 1.1, 1.7);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setPixelRatio(window.devicePixelRatio);
+    container3d.appendChild(renderer.domElement);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.target.set(0, 0, 0);
+
+    scene.add(new THREE.AmbientLight(0xffffff, 0.7));
+    const dirLight = new THREE.DirectionalLight(0xffffff, 0.9);
+    dirLight.position.set(3, 5, 4);
+    scene.add(dirLight);
+
+    // 1) 반투명 원통 (축: Z축, 반지름 R = 0.5, 접평면 y = 0 아래에 접함 -> 중심 y = -R)
+    const cylGeo = new THREE.CylinderGeometry(R, R, 2.4, 48, 1, true);
+    cylGeo.rotateX(Math.PI / 2);
+    const cylMat = new THREE.MeshPhongMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0.28,
+      side: THREE.DoubleSide,
+      depthWrite: false
+    });
+    const cylinder = new THREE.Mesh(cylGeo, cylMat);
+    cylinder.position.set(0, -R, 0);
+    scene.add(cylinder);
+
+    // 2) 접평면 (y = 0)
+    const planeGeo = new THREE.PlaneGeometry(2.2, 2.2);
+    planeGeo.rotateX(-Math.PI / 2);
+    const planeMat = new THREE.MeshBasicMaterial({
+      color: 0x64748b,
+      transparent: true,
+      opacity: 0.14,
+      side: THREE.DoubleSide
+    });
+    scene.add(new THREE.Mesh(planeGeo, planeMat));
+
+    // 3) 모선(접선: x = 0, y = 0, z 방향)
+    const lineGeo = new THREE.BufferGeometry().setFromPoints([
+      new THREE.Vector3(0, 0.002, -1.2),
+      new THREE.Vector3(0, 0.002, 1.2)
+    ]);
+    const lineMat = new THREE.LineBasicMaterial({ color: 0x94a3b8 });
+    scene.add(new THREE.Line(lineGeo, lineMat));
+
+    // 4) 원 껍질 (RingGeometry)
+    const ringMat = new THREE.MeshPhongMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0.65,
+      side: THREE.DoubleSide
+    });
+    let ringMesh = null;
+    function rebuildRing() {
+      if (ringMesh) {
+        scene.remove(ringMesh);
+        ringMesh.geometry.dispose();
+      }
+      const geo = new THREE.RingGeometry(a, R, 64);
+      geo.rotateX(-Math.PI / 2);
+      ringMesh = new THREE.Mesh(geo, ringMat);
+      ringMesh.position.set(d, 0.004, 0);
+      scene.add(ringMesh);
+    }
+    rebuildRing();
+
+    // 5) 접촉 선분 (주황색 발광 튜브 최대 2개)
+    const contactGroup = new THREE.Group();
+    scene.add(contactGroup);
+    const contactMat = new THREE.MeshBasicMaterial({ color: 0xfb923c });
+
+    function updateContact3D() {
+      while (contactGroup.children.length > 0) {
+        const c = contactGroup.children.pop();
+        c.geometry.dispose();
+      }
+      const ad = Math.abs(d);
+      if (ad >= R) return;
+
+      const zOuter = Math.sqrt(Math.max(0, R * R - ad * ad));
+      const segments = [];
+      if (ad < a) {
+        const zInner = Math.sqrt(Math.max(0, a * a - ad * ad));
+        segments.push([zInner, zOuter], [-zOuter, -zInner]);
+      } else {
+        segments.push([-zOuter, zOuter]);
+      }
+
+      for (const [z1, z2] of segments) {
+        const len = z2 - z1;
+        if (len <= 0.0001) continue;
+        const geo = new THREE.CylinderGeometry(0.012, 0.012, len, 12);
+        geo.rotateX(Math.PI / 2);
+        const mesh = new THREE.Mesh(geo, contactMat);
+        mesh.position.set(0, 0.006, (z1 + z2) / 2);
+        contactGroup.add(mesh);
+      }
+    }
+
+    // ---------------- 2D 뷰 및 그래프 ----------------
+    const canvas2d = document.getElementById('canvas2d');
+    const ctx2d = canvas2d.getContext('2d');
+    const canvasGraph = document.getElementById('graph');
+    const ctxG = canvasGraph.getContext('2d');
+
+    function draw2D() {
+      const w = canvas2d.width;
+      const h = canvas2d.height;
+      ctx2d.clearRect(0, 0, w, h);
+
+      const scale = Math.min(w, h) * 0.72; // r = 1 -> scale px
+      const cx = w / 2;
+      const cy = h / 2;
+
+      // 모선 (x = cx)
+      ctx2d.strokeStyle = '#64748b';
+      ctx2d.setLineDash([5, 5]);
+      ctx2d.lineWidth = 1.5;
+      ctx2d.beginPath();
+      ctx2d.moveTo(cx, 12);
+      ctx2d.lineTo(cx, h - 12);
+      ctx2d.stroke();
+      ctx2d.setLineDash([]);
+
+      // 원 껍질 (중심 cx + d * scale)
+      const ringX = cx + d * scale;
+      ctx2d.save();
+      ctx2d.beginPath();
+      ctx2d.arc(ringX, cy, R * scale, 0, Math.PI * 2, false);
+      ctx2d.arc(ringX, cy, a * scale, 0, Math.PI * 2, true);
+      ctx2d.fillStyle = 'rgba(56, 189, 248, 0.35)';
+      ctx2d.fill();
+      ctx2d.strokeStyle = '#38bdf8';
+      ctx2d.lineWidth = 2;
+      ctx2d.stroke();
+      ctx2d.restore();
+
+      // 접촉 선분 강조
+      const ad = Math.abs(d);
+      if (ad < R) {
+        const yOuter = Math.sqrt(Math.max(0, R * R - ad * ad)) * scale;
+        ctx2d.strokeStyle = '#fb923c';
+        ctx2d.lineWidth = 5;
+        ctx2d.lineCap = 'round';
+        ctx2d.beginPath();
+        if (ad < a) {
+          const yInner = Math.sqrt(Math.max(0, a * a - ad * ad)) * scale;
+          ctx2d.moveTo(cx, cy - yOuter);
+          ctx2d.lineTo(cx, cy - yInner);
+          ctx2d.moveTo(cx, cy + yInner);
+          ctx2d.lineTo(cx, cy + yOuter);
+        } else {
+          ctx2d.moveTo(cx, cy - yOuter);
+          ctx2d.lineTo(cx, cy + yOuter);
+        }
+        ctx2d.stroke();
+      }
+    }
+
+    function drawGraph() {
+      const w = canvasGraph.width;
+      const h = canvasGraph.height;
+      ctxG.clearRect(0, 0, w, h);
+
+      const padL = 42, padR = 20, padT = 18, padB = 28;
+      const gw = w - padL - padR;
+      const gh = h - padT - padB;
+
+      const toX = (dist) => padL + (dist / 0.55) * gw;
+      const toY = (len) => padT + gh - (len / 1.05) * gh;
+
+      // 축
+      ctxG.strokeStyle = '#475569';
+      ctxG.lineWidth = 1;
+      ctxG.beginPath();
+      ctxG.moveTo(padL, padT);
+      ctxG.lineTo(padL, padT + gh);
+      ctxG.lineTo(padL + gw, padT + gh);
+      ctxG.stroke();
+
+      // 바깥 원 기준 곡선 (점선)
+      ctxG.strokeStyle = '#475569';
+      ctxG.setLineDash([4, 4]);
+      ctxG.beginPath();
+      for (let i = 0; i <= 200; i++) {
+        const dist = (i / 200) * R;
+        const val = 2 * Math.sqrt(Math.max(0, R * R - dist * dist));
+        if (i === 0) ctxG.moveTo(toX(dist), toY(val));
+        else ctxG.lineTo(toX(dist), toY(val));
+      }
+      ctxG.stroke();
+      ctxG.setLineDash([]);
+
+      // 실제 L(d) 곡선
+      ctxG.strokeStyle = '#38bdf8';
+      ctxG.lineWidth = 2.5;
+      ctxG.beginPath();
+      for (let i = 0; i <= 300; i++) {
+        const dist = (i / 300) * 0.55;
+        const val = calcLength(dist, a);
+        if (i === 0) ctxG.moveTo(toX(dist), toY(val));
+        else ctxG.lineTo(toX(dist), toY(val));
+      }
+      ctxG.stroke();
+
+      // 현재 위치 점
+      const curD = Math.min(Math.abs(d), 0.55);
+      const curL = calcLength(curD, a);
+      ctxG.fillStyle = '#fb923c';
+      ctxG.beginPath();
+      ctxG.arc(toX(curD), toY(curL), 5, 0, Math.PI * 2);
+      ctxG.fill();
+
+      // 라벨
+      ctxG.fillStyle = '#94a3b8';
+      ctxG.font = '11px monospace';
+      ctxG.fillText('0', padL - 12, padT + gh + 14);
+      ctxG.fillText('0.5r', toX(0.5) - 14, padT + gh + 14);
+      ctxG.fillText('1.0r', 6, toY(1.0) + 4);
+    }
+
+    // ---------------- UI 업데이트 ----------------
+    const sliderD = document.getElementById('slider-d');
+    const sliderK = document.getElementById('slider-k');
+    const valD = document.getElementById('val-d');
+    const valK = document.getElementById('val-k');
+    const mCurrent = document.getElementById('m-current');
+    const mMax = document.getElementById('m-max');
+    const mRatio = document.getElementById('m-ratio');
+
+    function updateAll() {
+      a = k / 2;
+      if (ringMesh) ringMesh.position.x = d;
+      updateContact3D();
+      draw2D();
+      drawGraph();
+
+      const curL = calcLength(d, a);
+      const maxL = calcLength(a, a);
+      const zeroL = calcLength(0, a);
+
+      sliderD.value = d.toFixed(3);
+      sliderK.value = k.toFixed(2);
+      valD.textContent = `${d.toFixed(3)}r`;
+      valK.textContent = `${k.toFixed(2)}r`;
+
+      mCurrent.textContent = `${curL.toFixed(4)}r`;
+      mMax.textContent = `${maxL.toFixed(4)}r`;
+      mRatio.textContent = `${(maxL / zeroL).toFixed(2)}배`;
+    }
+
+    // 이벤트 리스너
+    sliderD.addEventListener('input', (e) => {
+      autoPlay = false;
+      document.getElementById('btn-auto').classList.remove('active');
+      d = parseFloat(e.target.value);
+      updateAll();
+    });
+
+    sliderK.addEventListener('input', (e) => {
+      k = parseFloat(e.target.value);
+      a = k / 2;
+      rebuildRing();
+      updateAll();
+    });
+
+    document.getElementById('btn-max').addEventListener('click', () => {
+      autoPlay = false;
+      document.getElementById('btn-auto').classList.remove('active');
+      d = a;
+      updateAll();
+    });
+
+    document.getElementById('btn-zero').addEventListener('click', () => {
+      autoPlay = false;
+      document.getElementById('btn-auto').classList.remove('active');
+      d = 0;
+      updateAll();
+    });
+
+    document.getElementById('btn-auto').addEventListener('click', (e) => {
+      autoPlay = !autoPlay;
+      e.target.classList.toggle('active', autoPlay);
+    });
+
+    document.querySelectorAll('button[data-k]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        k = parseFloat(btn.dataset.k);
+        a = k / 2;
+        d = a;
+        rebuildRing();
+        updateAll();
+      });
+    });
+
+    // 2D 캔버스 드래그로 d 조절
+    let dragging = false;
+    function handlePointer(e) {
+      const rect = canvas2d.getBoundingClientRect();
+      const x = (e.clientX ?? e.touches[0].clientX) - rect.left;
+      const scale = Math.min(rect.width, rect.height) * 0.72;
+      const newD = (x - rect.width / 2) / scale;
+      d = Math.max(-0.55, Math.min(0.55, newD));
+      updateAll();
+    }
+    canvas2d.addEventListener('pointerdown', (e) => {
+      dragging = true;
+      autoPlay = false;
+      document.getElementById('btn-auto').classList.remove('active');
+      canvas2d.setPointerCapture(e.pointerId);
+      handlePointer(e);
+    });
+    canvas2d.addEventListener('pointermove', (e) => { if (dragging) handlePointer(e); });
+    canvas2d.addEventListener('pointerup', () => { dragging = false; });
+
+    // 리사이즈 대응
+    function resize() {
+      const w3 = container3d.clientWidth;
+      const h3 = container3d.clientHeight;
+      camera.aspect = w3 / h3;
+      camera.updateProjectionMatrix();
+      renderer.setSize(w3, h3);
+
+      canvas2d.width = canvas2d.clientWidth;
+      canvas2d.height = canvas2d.clientHeight;
+      canvasGraph.width = canvasGraph.clientWidth;
+      canvasGraph.height = canvasGraph.clientHeight;
+      updateAll();
+    }
+    window.addEventListener('resize', resize);
+    resize();
+
+    // 애니메이션 루프
+    function animate() {
+      requestAnimationFrame(animate);
+      if (autoPlay) {
+        d += 0.004 * autoDir;
+        if (d > 0.52) { d = 0.52; autoDir = -1; }
+        if (d < -0.52) { d = -0.52; autoDir = 1; }
+        updateAll();
+      }
+      controls.update();
+      renderer.render(scene, camera);
+    }
+    animate();
+  </script>
+</body>
+</html>
