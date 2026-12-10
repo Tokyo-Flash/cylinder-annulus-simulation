@@ -73,6 +73,22 @@
       min-height: 420px;
       position: relative;
     }
+    .webgl-fallback {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 24px;
+      text-align: center;
+      background: #0b1120;
+      color: #cbd5e1;
+      font-size: 0.9rem;
+      line-height: 1.6;
+    }
+    .webgl-fallback strong { color: #f8fafc; }
     .right-col {
       display: flex;
       flex-direction: column;
@@ -156,7 +172,12 @@
   <main>
     <div class="panel">
       <div class="panel-title">3D 인터랙티브 뷰 (드래그: 회전 / 휠: 확대·축소)</div>
-      <div id="view3d"></div>
+      <div id="view3d">
+        <div class="webgl-fallback" id="webglFallback" hidden>
+          <strong>3D 보기를 불러오지 못했습니다.</strong>
+          <span id="webglFallbackText">Three.js(CDN) 로딩에 실패했거나 이 브라우저에서 WebGL을 사용할 수 없습니다.<br />네트워크 연결을 확인하고 페이지를 새로고침해 주세요.</span>
+        </div>
+      </div>
     </div>
 
     <div class="right-col">
@@ -197,6 +218,23 @@
   </div>
 
   <!-- Three.js & OrbitControls CDN -->
+  <script>
+    // 모듈 스크립트(import) 로딩 실패 감지: import 실패 시 모듈 전체가
+    // 실행되지 않으므로, 별도의 일반 스크립트가 안내를 대신 보여준다.
+    (function () {
+      function showFallback() {
+        var el = document.getElementById('webglFallback');
+        if (el && !window.__threeReady) el.hidden = false;
+      }
+      window.__showWebglFallback = showFallback;
+      window.addEventListener('error', function (e) {
+        var src = (e.target && (e.target.src || e.target.href)) || '';
+        var msg = (e.message || '') + ' ' + src;
+        if (/three|unpkg\.com/i.test(msg)) showFallback();
+      }, true);
+      window.__threeLoadTimer = setTimeout(showFallback, 8000);
+    })();
+  </script>
   <script type="importmap">
     {
       "imports": {
@@ -232,19 +270,38 @@
 
     // ---------------- 3D 씬 설정 ----------------
     const container3d = document.getElementById('view3d');
+    function showWebglFallback(message) {
+      const el = document.getElementById('webglFallback');
+      const text = document.getElementById('webglFallbackText');
+      if (text && message) text.textContent = message;
+      if (el) el.hidden = false;
+    }
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0x0b1120);
 
     const camera = new THREE.PerspectiveCamera(45, 1, 0.05, 50);
     camera.position.set(1.3, 1.1, 1.7);
 
-    const renderer = new THREE.WebGLRenderer({ antialias: true });
-    renderer.setPixelRatio(window.devicePixelRatio);
-    container3d.appendChild(renderer.domElement);
-
-    const controls = new OrbitControls(camera, renderer.domElement);
-    controls.enableDamping = true;
-    controls.target.set(0, 0, 0);
+    // WebGL 미지원/생성 실패 시 빈 화면 대신 안내를 보여주고,
+    // 2D 뷰·그래프·슬라이더는 그대로 동작하게 한다.
+    let renderer = null;
+    let controls = null;
+    try {
+      const probe = document.createElement('canvas');
+      if (!probe.getContext('webgl2') && !probe.getContext('webgl')) {
+        throw new Error('WebGL을 사용할 수 없습니다.');
+      }
+      renderer = new THREE.WebGLRenderer({ antialias: true });
+      renderer.setPixelRatio(window.devicePixelRatio);
+      container3d.appendChild(renderer.domElement);
+      controls = new OrbitControls(camera, renderer.domElement);
+      controls.enableDamping = true;
+      controls.target.set(0, 0, 0);
+      window.__threeReady = true;
+      if (window.__threeLoadTimer) clearTimeout(window.__threeLoadTimer);
+    } catch (err) {
+      showWebglFallback('이 브라우저에서 WebGL을 사용할 수 없어 3D 보기를 표시할 수 없습니다. 브라우저를 최신 버전으로 업데이트하거나 하드웨어 가속을 켠 뒤 새로고침해 주세요. 아래 2D 뷰와 그래프는 계속 사용할 수 있습니다.');
+    }
 
     scene.add(new THREE.AmbientLight(0xffffff, 0.7));
     const dirLight = new THREE.DirectionalLight(0xffffff, 0.9);
@@ -556,11 +613,13 @@
 
     // 리사이즈 대응
     function resize() {
-      const w3 = container3d.clientWidth;
-      const h3 = container3d.clientHeight;
-      camera.aspect = w3 / h3;
-      camera.updateProjectionMatrix();
-      renderer.setSize(w3, h3);
+      if (renderer) {
+        const w3 = container3d.clientWidth;
+        const h3 = container3d.clientHeight;
+        camera.aspect = w3 / h3;
+        camera.updateProjectionMatrix();
+        renderer.setSize(w3, h3);
+      }
 
       canvas2d.width = canvas2d.clientWidth;
       canvas2d.height = canvas2d.clientHeight;
@@ -580,8 +639,8 @@
         if (d < -0.52) { d = -0.52; autoDir = 1; }
         updateAll();
       }
-      controls.update();
-      renderer.render(scene, camera);
+      if (controls) controls.update();
+      if (renderer) renderer.render(scene, camera);
     }
     animate();
   </script>
