@@ -369,8 +369,9 @@
 
     function updateContact3D() {
       while (contactGroup.children.length > 0) {
-        const c = contactGroup.children.pop();
-        c.geometry.dispose();
+        const c = contactGroup.children[contactGroup.children.length - 1];
+        contactGroup.remove(c);
+        if (c.geometry) c.geometry.dispose();
       }
       const ad = Math.abs(d);
       if (ad >= R) return;
